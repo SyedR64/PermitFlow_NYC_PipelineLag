@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PermitFlow Pipeline-to-Permit Lag – NYC DOB Filing Intelligence</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; background: #F0F4FF; color: #1A1A2E; }
+
+  .header {
+    background: #1E3A8A; color: white;
+    padding: 28px 40px 20px;
+  }
+  .header-brand { font-size: 13px; letter-spacing: 2px; text-transform: uppercase; opacity: 0.75; margin-bottom: 6px; }
+  .header-title { font-size: 26px; font-weight: 700; margin-bottom: 6px; }
+  .header-sub { font-size: 14px; opacity: 0.85; }
+  .header-meta { margin-top: 12px; font-size: 12px; opacity: 0.65; }
+
+  .container { max-width: 1100px; margin: 0 auto; padding: 32px 24px; }
+
+  .kpi-row { display: flex; gap: 18px; margin-bottom: 28px; }
+  .kpi-card {
+    flex: 1; background: white; border-radius: 8px;
+    padding: 18px 16px; border-top: 4px solid #1E3A8A;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+  }
+  .kpi-card .val { font-size: 26px; font-weight: 700; color: #1E3A8A; }
+  .kpi-card .lbl { font-size: 12px; color: #595959; margin-top: 4px; line-height: 1.4; }
+
+  .callout {
+    background: #EFF6FF; border-left: 4px solid #1E3A8A;
+    border-radius: 0 8px 8px 0; padding: 14px 18px;
+    margin-bottom: 24px;
+  }
+  .callout-title { font-weight: 700; color: #1E3A8A; font-size: 14px; margin-bottom: 6px; }
+  .callout p { font-size: 13px; color: #1A1A2E; line-height: 1.6; }
+
+  .card {
+    background: white; border-radius: 8px; padding: 22px 20px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.07); margin-bottom: 24px;
+  }
+  .card-title {
+    font-size: 13px; font-weight: 700; color: #1E3A8A;
+    text-transform: uppercase; letter-spacing: 0.5px;
+    margin-bottom: 18px; padding-bottom: 10px;
+    border-bottom: 2px solid #DBEAFE;
+  }
+
+  /* Monthly time series */
+  .chart-area {
+    display: flex; align-items: flex-end; gap: 5px;
+    height: 160px; padding: 0 4px;
+  }
+  .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; }
+  .bar-block {
+    width: 100%; border-radius: 3px 3px 0 0;
+    background: #1E3A8A; min-height: 4px;
+    position: relative;
+  }
+  .bar-block.recent { background: #1D4ED8; }
+  .bar-block.spike { background: #D97706; }
+  .bar-block:hover::after {
+    content: attr(data-tip);
+    position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
+    background: #1A1A2E; color: white; font-size: 11px;
+    padding: 3px 7px; border-radius: 3px; white-space: nowrap; z-index: 10;
+  }
+  .bar-month { font-size: 9px; color: #888; margin-top: 4px; text-align: center; }
+
+  .chart-legend { display: flex; gap: 20px; margin-top: 12px; align-items: center; }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #595959; }
+  .legend-dot { width: 12px; height: 12px; border-radius: 2px; }
+
+  /* Work type horizontal bars */
+  .wt-row { margin-bottom: 12px; display: flex; align-items: center; gap: 12px; }
+  .wt-label { font-size: 13px; color: #1A1A2E; width: 220px; flex-shrink: 0; }
+  .wt-track { flex: 1; background: #EFF6FF; border-radius: 4px; height: 24px; overflow: hidden; }
+  .wt-fill { height: 100%; border-radius: 4px; display: flex; align-items: center; padding-left: 8px; }
+  .wt-num { font-size: 12px; font-weight: 600; color: #1E3A8A; width: 80px; text-align: right; flex-shrink: 0; }
+
+  /* Location table */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead { background: #1E3A8A; color: white; }
+  thead th { padding: 10px 14px; text-align: left; font-size: 12px; font-weight: 600; }
+  tbody tr:nth-child(even) { background: #EFF6FF; }
+  tbody td { padding: 9px 14px; border-bottom: 1px solid #E2E8F0; }
+  tbody tr:last-child td { border-bottom: none; }
+  .num { font-weight: 600; color: #1E3A8A; }
+
+  /* Insight boxes */
+  .insight-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+  .insight-box {
+    background: white; border-radius: 8px; padding: 16px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.07);
+    border-top: 3px solid #1E3A8A;
+  }
+  .insight-box .i-head { font-size: 12px; font-weight: 700; color: #1E3A8A; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 8px; }
+  .insight-box .i-body { font-size: 13px; color: #1A1A2E; line-height: 1.6; }
+  .insight-box .i-stat { font-size: 22px; font-weight: 700; color: #1E3A8A; margin-bottom: 4px; }
+
+  .amber-callout {
+    background: #FEF3C7; border-left: 4px solid #D97706;
+    border-radius: 0 8px 8px 0; padding: 14px 18px; margin-bottom: 24px;
+  }
+  .amber-callout .title { font-weight: 700; color: #92400E; font-size: 14px; margin-bottom: 6px; }
+  .amber-callout p { font-size: 13px; color: #1A1A2E; line-height: 1.6; }
+
+  .footnote {
+    font-size: 11px; color: #888; margin-top: 24px; padding-top: 12px;
+    border-top: 1px solid #E2E8F0;
+  }
+
+  .bdr-frame {
+    background: #1E3A8A; color: white; border-radius: 8px;
+    padding: 20px 24px; margin-bottom: 24px;
+  }
+  .bdr-frame .title { font-size: 15px; font-weight: 700; margin-bottom: 10px; }
+  .bdr-frame ul { padding-left: 18px; }
+  .bdr-frame li { font-size: 13px; line-height: 1.7; opacity: 0.92; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-brand">PermitFlow — Business Development Intelligence</div>
+  <div class="header-title">Pipeline-to-Permit Lag: Where Projects Enter Before Permits Are Pulled</div>
+  <div class="header-sub">NYC DOB filing velocity and geographic concentration as a signal for pre-permit outreach timing</div>
+  <div class="header-meta">Source: NYC DOB NOW Job Application Filings (884,875 records) &nbsp;|&nbsp; Analysis: Syed Rahman &nbsp;|&nbsp; April 2026</div>
+</div>
+
+<div class="container">
+
+  <div class="kpi-row">
+    <div class="kpi-card">
+      <div class="val">884,875</div>
+      <div class="lbl">Total job application filings<br>in the pre-permit pipeline</div>
+    </div>
+    <div class="kpi-card">
+      <div class="val">~13,200</div>
+      <div class="lbl">Average monthly new filings<br>Apr 2024 – Mar 2026</div>
+    </div>
+    <div class="kpi-card">
+      <div class="val">16,034</div>
+      <div class="lbl">March 2026 filings — highest<br>single month in the 24-month window</div>
+    </div>
+    <div class="kpi-card">
+      <div class="val">85%</div>
+      <div class="lbl">Filings in Manhattan, Brooklyn<br>+ Queens — peak-complexity AHJs</div>
+    </div>
+  </div>
+
+  <div class="callout">
+    <div class="callout-title">The Pipeline-to-Permit Gap: Why Timing Matters for PermitFlow Outreach</div>
+    <p>Every job application filing is a contractor entering the permitting system before a permit is issued. The lag between filing and approval — sometimes weeks, often months — is exactly where manual coordination costs accumulate. Projects are stalled at AHJ review queues, paperwork errors require resubmission, and pre-construction teams spend hours tracking status across multiple portals. PermitFlow's motion is strongest when outreach reaches a contractor in the filing window — before the delay compounds into a missed project timeline.</p>
+  </div>
+
+  <!-- Monthly time series chart -->
+  <div class="card">
+    <div class="card-title">Monthly Filing Volume — April 2024 to March 2026 (24 Months)</div>
+    <div class="chart-area">
+      <!-- Max = 16034 (Mar 2026). Heights are % of max * 150px -->
+      <!-- 2024 -->
+      <div class="bar-col"><div class="bar-block" style="height:127px" data-tip="Apr 2024: 13,611"></div><div class="bar-month">Apr<br>'24</div></div>
+      <div class="bar-col"><div class="bar-block" style="height:132px" data-tip="May 2024: 14,133"></div><div class="bar-month">May</div></div>
+      <div class="bar-col"><div class="bar-block" style="height:115px" data-tip="Jun 2024: 12,312"></div><div class="bar-month">Jun</div></div>
+      <div class="bar-col"><div class="bar-block" style="height:129px" data-tip="Jul 2024: 13,789"></div><div class="bar-month">Jul</div></div>
+      <div class="bar-col"><div class="bar-block" style="height:127px" data-tip="Aug 2024: 13,573"></div><div class="bar-month">Aug</div></div>
+      <div class="bar-col"><div class="bar-block" style="height:120px" data-tip="Sep 2024: 12,787"></div><div class="bar-month">Sep</div></div>
+      <div class="bar-col"><div class="bar-block" style="height:132px" data-tip="Oct 2024: 14,160"></div><div class="bar-month">Oct</div></div>
+      <div class="bar-col"><div class="bar-block" style="height:112px" data-tip="Nov 2024: 12,023"></div><div class="bar-month">Nov</div></div>
+      <div class="bar-col"><div class="bar-block" style="height:106px" data-tip="Dec 2024: 11,289"></div><div class="bar-month">Dec</div></div>
+      <!-- 2025 -->
+      <div class="bar-col"><div class="bar-block recent" style="height:113px" data-tip="Jan 2025: 12,144"></div><div class="bar-month">Jan<br>'25</div></div>
+      <div class="bar-col"><div class="bar-block recent" style="height:110px" data-tip="Feb 2025: 11,732"></div><div class="bar-month">Feb</div></div>
+      <div class="bar-col"><div class="bar-block recent" style="height:131px" data-tip="Mar 2025: 14,022"></div><div class="bar-month">Mar</div></div>
+      <div class="bar-col"><div class="bar-block recent" style="height:131px" data-tip="Apr 2025: 13,993"></div><div class="bar-month">Apr</div></div>
+      <div class="bar-col"><div class="bar-block recent" style="height:130px" data-tip="May 2025: 13,873"></div><div class="bar-month">May</div></div>
+      <div class="bar-col"><div class="bar-block recent" style="height:125px" data-tip="Jun 2025: 13,399"></div><div class="bar-month">Jun</div></div>
+      <div class="bar-col"><div class="bar-block recent" style="height:133px" data-tip="Jul 2025: 14,197"></div><div class="bar-month">Jul</div></div>
+      <div class="bar-col"><div class="bar-block recent" style="height:125px" data-tip="Aug 2025: 13,330"></div><div class="bar-month">Aug</div></div>
+      <div class="bar-col"><div class="bar-block recent" style="height:128px" data-tip="Sep 2025: 13,708"></div><div class="bar-month">Sep</div></div>
+      <div class="bar-col"><div class="bar-block recent" style="height:131px" data-tip="Oct 2025: 13,970"></div><div class="bar-month">Oct</div></div>
+      <div class="bar-col"><div class="bar-block recent" style="height:112px" data-tip="Nov 2025: 11,990"></div><div class="bar-month">Nov</div></div>
+      <div class="bar-col"><div class="bar-block recent" style="height:120px" data-tip="Dec 2025: 12,845"></div><div class="bar-month">Dec</div></div>
+      <!-- 2026 -->
+      <div class="bar-col"><div class="bar-block recent" style="height:110px" data-tip="Jan 2026: 11,770"></div><div class="bar-month">Jan<br>'26</div></div>
+      <div class="bar-col"><div class="bar-block recent" style="height:102px" data-tip="Feb 2026: 10,953"></div><div class="bar-month">Feb</div></div>
+      <div class="bar-col"><div class="bar-block spike" style="height:150px" data-tip="Mar 2026: 16,034 — 24-month high"></div><div class="bar-month">Mar<br>★</div></div>
+    </div>
+    <div class="chart-legend">
+      <div class="legend-item"><div class="legend-dot" style="background:#1E3A8A;"></div> 2024 Filings</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#1D4ED8;"></div> 2025–2026 Filings</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#D97706;"></div> March 2026 — 24-Month High (16,034)</div>
+    </div>
+  </div>
+
+  <div class="amber-callout">
+    <div class="title">March 2026: Filing Volume Surge — What It Signals</div>
+    <p>March 2026 recorded 16,034 job application filings — the highest single month in the 24-month window, +46% above the Feb 2026 trough. This likely reflects post-winter construction season resumption and compressed timelines from projects delayed in Q4 2025. For PermitFlow's BDR: contractors filing at this velocity in Q1 2026 are the most likely to hit AHJ backlog and coordination friction over the next 60–90 days. That is the outreach window.</p>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:24px;">
+    <!-- Work type filings -->
+    <div class="card" style="margin-bottom:0;">
+      <div class="card-title">Filings by Work Type — Pipeline Composition</div>
+      <div class="wt-row">
+        <div class="wt-label">General Construction</div>
+        <div class="wt-track"><div class="wt-fill" style="width:100%;background:#1E3A8A;"><span style="font-size:11px;color:white;font-weight:600;">43.3%</span></div></div>
+        <div class="wt-num">94,684</div>
+      </div>
+      <div class="wt-row">
+        <div class="wt-label">Plumbing</div>
+        <div class="wt-track"><div class="wt-fill" style="width:68%;background:#1D4ED8;"></div></div>
+        <div class="wt-num">64,702</div>
+      </div>
+      <div class="wt-row">
+        <div class="wt-label">Mechanical Systems</div>
+        <div class="wt-track"><div class="wt-fill" style="width:40%;background:#3B82F6;"></div></div>
+        <div class="wt-num">37,592</div>
+      </div>
+      <div class="wt-row">
+        <div class="wt-label">Structural</div>
+        <div class="wt-track"><div class="wt-fill" style="width:27%;background:#3B82F6;"></div></div>
+        <div class="wt-num">25,933</div>
+      </div>
+      <div class="wt-row">
+        <div class="wt-label">Sprinkler</div>
+        <div class="wt-track"><div class="wt-fill" style="width:20%;background:#60A5FA;"></div></div>
+        <div class="wt-num">18,521</div>
+      </div>
+      <div class="wt-row">
+        <div class="wt-label">Sidewalk Shed</div>
+        <div class="wt-track"><div class="wt-fill" style="width:17%;background:#60A5FA;"></div></div>
+        <div class="wt-num">15,787</div>
+      </div>
+      <div class="wt-row">
+        <div class="wt-label">Earth Work</div>
+        <div class="wt-track"><div class="wt-fill" style="width:14%;background:#93C5FD;"></div></div>
+        <div class="wt-num">13,543</div>
+      </div>
+      <div class="wt-row">
+        <div class="wt-label">Foundation</div>
+        <div class="wt-track"><div class="wt-fill" style="width:13%;background:#93C5FD;"></div></div>
+        <div class="wt-num">12,686</div>
+      </div>
+    </div>
+
+    <!-- Geographic concentration -->
+    <div class="card" style="margin-bottom:0;">
+      <div class="card-title">Top Filing Zip Codes — Geographic Concentration</div>
+      <table>
+        <thead>
+          <tr><th>Zip Code</th><th>Borough</th><th>Filings</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>10022</td><td>Manhattan</td><td class="num">7,010</td></tr>
+          <tr><td>10019</td><td>Manhattan</td><td class="num">5,585</td></tr>
+          <tr><td>10011</td><td>Manhattan</td><td class="num">5,493</td></tr>
+          <tr><td>10003</td><td>Manhattan</td><td class="num">5,348</td></tr>
+          <tr><td>11201</td><td>Brooklyn</td><td class="num">5,176</td></tr>
+          <tr><td>10001</td><td>Manhattan</td><td class="num">5,098</td></tr>
+          <tr><td>11215</td><td>Brooklyn</td><td class="num">4,940</td></tr>
+          <tr><td>10013</td><td>Manhattan</td><td class="num">4,712</td></tr>
+          <tr><td>10036</td><td>Manhattan</td><td class="num">4,455</td></tr>
+          <tr><td>10014</td><td>Manhattan</td><td class="num">4,364</td></tr>
+          <tr><td>11101</td><td>Queens</td><td class="num">3,872</td></tr>
+          <tr><td>11211</td><td>Brooklyn</td><td class="num">3,663</td></tr>
+        </tbody>
+      </table>
+      <div style="margin-top:12px;font-size:12px;color:#595959;line-height:1.5;">
+        Top 12 zip codes represent filing concentration in Midtown, Chelsea, Lower Manhattan, DUMBO/Downtown Brooklyn, and Long Island City — the highest-density AHJ environments in NYC and the epicenter of pre-construction permitting friction.
+      </div>
+    </div>
+  </div>
+
+  <div class="insight-row">
+    <div class="insight-box">
+      <div class="i-head">Filing Consistency</div>
+      <div class="i-stat">24 months</div>
+      <div class="i-body">Sustained 10,953–16,034 monthly filings over a 24-month window. The pipeline is not seasonal — it is structurally active. Contractors filing every month need a permitting solution that operates every month, not a one-time tool.</div>
+    </div>
+    <div class="insight-box">
+      <div class="i-head">ICP Work Type Overlap</div>
+      <div class="i-stat">56.9%</div>
+      <div class="i-body">General Construction + Plumbing filings represent 56.9% of the work type pipeline — exactly the two categories where PermitFlow's ICP Tier 1 contractors are most active. The filing mix validates the ICP segmentation.</div>
+    </div>
+    <div class="insight-box">
+      <div class="i-head">Geographic Density</div>
+      <div class="i-stat">10022</div>
+      <div class="i-body">Midtown East's 10022 is the single highest-filing zip code at 7,010 — meaning the density of pre-permit construction activity in that zip alone represents more filing volume than entire boroughs in many U.S. markets.</div>
+    </div>
+  </div>
+
+  <div class="bdr-frame">
+    <div class="title">Why This Data Matters for PermitFlow BDR Outreach</div>
+    <ul>
+      <li>13,200+ new filings enter the NYC pre-permit pipeline every month — each one represents a project that will spend time in the filing-to-approval lag window.</li>
+      <li>General Construction and Plumbing account for 56.9% of the filing pipeline — the exact work types where PermitFlow's Tier 1 contractors are most concentrated.</li>
+      <li>Manhattan and Brooklyn represent 66% of filing volume — the highest-AHJ-complexity environments where permitting friction is most expensive.</li>
+      <li>The March 2026 filing spike (16,034) means outreach in April–June 2026 targets contractors who are about to hit the permitting backlog right now.</li>
+      <li>The filing data gives the BDR a timing signal that is not available in standard prospecting lists: a contractor with a high filing rate is a contractor with active permitting pain in the current quarter.</li>
+    </ul>
+  </div>
+
+  <div class="footnote">
+    Source: NYC DOB NOW Job Application Filings dataset (884,875 records). Monthly filing counts from filings_time_summary.csv. Work type distribution from filings_worktype_summary.csv. Geographic concentration from filings_location_summary.csv. All data represents the 24-month window April 2024 through March 2026. Analysis prepared for PermitFlow BDR prospecting framework by Syed Rahman, April 2026. Not affiliated with NYC DOB.
+  </div>
+
+</div>
+</body>
+</html>
